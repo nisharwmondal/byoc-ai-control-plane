@@ -1,0 +1,16 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: byoc-data-plane
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8080
+        protocol: TCP
+  - role: worker
+    labels:
+      workload-tier: standard
+  - role: worker
+    labels:
+      workload-tier: dedicated-gpu
+

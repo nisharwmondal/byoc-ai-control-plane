@@ -1,0 +1,71 @@
+name: PR Validation - IaC Security, CLI & Ephemeral BYOC test
+
+
+on:
+    pull_request: 
+       branches: [ main ]
+    push:
+       branches: [ main ]
+
+
+jobs:
+    iac-compliance-scan:
+      name: Terraform Lint & SOC 2 Policy Scan (Checkov)
+      runs-on: ubuntu-latest
+      steps:
+        - name: Checkout code
+          uses: actions/checkout@v4
+
+
+        - name: Setup Terraform
+          uses: hashicorp/setup-terraform@v3
+          with:
+            terraform_version: 1.9.5
+
+        - name: Terraform Format & Validate
+          working-directory: terraform/environments/localstack-byoc
+          run: |
+            terraform fmt -check -recursive ../../
+            terraform init -backend=false
+            terraform validate
+
+        - name: Run Checkov Policy-as-code Scan
+          uses: bridgecrewio/checkov-action@master
+          with:
+            directory: terraform/
+            framework: terraform
+            soft_fail: false
+
+    ephemeral-byoc-integration:
+      name: Ephemeral Tenant Onboarding Test
+      runs-on: ubuntu-latest
+      needs: iac-compliance-scan
+      services:
+        localstack: 
+        image: localstack/localstack:3.7
+        ports:
+          - 4566:4566
+        env:
+          SERVICES: s3, kms, iam, sts
+
+      steps:
+        - name: Checkout code
+          uses: actions/checkout@v4
+
+        - name: Setup Python
+          uses: actions/setup-python@v5
+          with:
+            python-version: "3.11"
+
+        - name: Install tenantctl dependencies
+          run: pip install -r platform-cli/requirements.txt
+
+        - name: Setup Terraform
+          uses: hashicorp/setup-terraform@v3
+          with:
+            terraform_version: 1.9.5
+
+        - name: Test End-to-End Tenant Onboarding & Offboarding
+          run: |
+            python3 platform-cli/tenantcli.py onboard --tenant ci-smoke-test --tier standar
+            python3 platform-cli/tenantcli.py offboard --tenant ci-smoke-test --force

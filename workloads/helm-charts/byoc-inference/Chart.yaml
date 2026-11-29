@@ -1,0 +1,7 @@
+apiVersion: v2
+name: byoc-inference
+description: SOC 2 hardened BYOC AI Inference & Telemetry Data Plane
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+

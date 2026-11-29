@@ -1,0 +1,34 @@
+tenantId: "default-tenant"
+computeTier: "standard"
+awsRegion: "us-east-1"
+
+replicaCount: 2
+
+
+image:
+  repository: byoc-inference-gateway
+  tag: "1.0.0"
+  pullPolicy: Never
+
+service:
+  type: ClusterIP
+  port: 8000
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: "128Mi"
+  limits:
+    cpu: "500m"
+    memory: "256Mi"
+
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+
+networkPolicy:
+  enabled: true
+

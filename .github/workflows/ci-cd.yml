@@ -1,0 +1,92 @@
+name: BYOC Platform CI/CD & SOC 2 Validation
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+
+jobs:
+  security-and-compliance:
+    name: Iac SOC 2 Guardrails(Checkov) & Container CVE Scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.5
+
+      - name: Terraform Format & Validate
+        working_directory: terraform/environment/localstack-byoc
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: Run Checkov SOC 2 Policy Scan
+        uses: brudgecrewio/checkov-action@master
+        with:
+          directory: terraform/
+          framework: terraform
+          soft_fail: false
+
+      - name: Build INFERENCE GATEWAY image
+        run: docker build -t byoc-inference-gateway:{{ github.sha }} workloads/inference-gateway/
+
+      - name: Run Trivy Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: byoc-inference-gateway:{{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unifixed: true
+          severity: CRITICAL_HIGH
+
+  e2e-byoc-provisioning:
+    name: End-to-end tenant onboarding(Localstack + Kind)
+    runs-on: ubuntu-latest
+    needs: security-and-compliance
+    services:
+      localstack:
+        image: localstack/localstack:3.7
+        ports:
+          - 4566:4566
+        env:
+          SERVICES: s3, iam, kms, sts
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python and CLI dependencies
+        uses: action/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install typer rich
+      - name: Setup Terraform and Helm
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.5
+      - uses: azure/setup-helm@v4
+
+
+      - name: Create Ephemeral Kind Cluster
+        uses: helm/kind-action@v1.10.0
+        with:
+          config: kind-config.yaml
+
+      - name: Build and Load Gateway Image into Kind
+        run: |
+          docker build -t byoc-inference-gateway:1.0.0 workloads/inference-gateway/
+        kind load docker-image byoc-inference-gateway:1.0.0 --name byoc-data-plane
+      - name: Test Self-Service Onboarding, Inference and Offboarding
+        env:
+          AWS_ACCESS_KEY_ID: test
+          AWS_SECRET_ACCESS_KEY: test
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          python3 platform-cli/tenantctl.py onboard --tenant ci-tenant --tier dedicated-gpu
+        kubectl -n tenant-ci-tenant port-forward svc/byoc-cu-tenant-gatewat 8080:8000 &
+        sleep 3
+        curl -sf http://localhost:8080/healthz
+        curl -sf -X POST http://localhost:8080/v1/predict -H "Content-Type: application/json" -d '{"prompt":"hello byoc"}'
+        python3 platform-cli/tenantctl.py offboard --tenant ci-tenant --force

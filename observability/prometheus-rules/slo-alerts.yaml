@@ -1,0 +1,25 @@
+groups:
+  - name: byoc-inference-slo
+    rules:
+      - alert: HighInferenceP99Latency
+        expr: histogram_quantile(0.99, sum(rate(inference_request_duration_seconds_bucket[5m])) by (le, tenant)) > 0.5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "P99 infer latency > 500ms for tenant {{ $labels.tenant }}"
+          runbook: "docs/runbooks/HIGH-LATENCY.md"
+
+      - alert: InferenceErrorBudgetBurn
+        expr: |
+          (
+          sum(rate(inference_requests_total{status=~"5.."}[5m])) by (tenant)
+          /
+          sum(rate(inference_requests_total[5m])) by (tenant)
+          ) > 0.01
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Tenant {{ $labels.tenant }} error rate exceeded 1% SL0 threshold"
+
